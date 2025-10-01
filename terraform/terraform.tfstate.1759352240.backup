@@ -1,0 +1,34 @@
+{
+  "version": 4,
+  "terraform_version": "1.10.5",
+  "serial": 10,
+  "lineage": "3ed1b154-f24d-45d1-b0a0-c2db505a0b9a",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "digitalocean_vpc",
+      "name": "racing_vpc",
+      "provider": "provider[\"registry.terraform.io/digitalocean/digitalocean\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "created_at": "2025-10-01 20:00:22 +0000 UTC",
+            "default": true,
+            "description": "",
+            "id": "6f9b907a-5b78-4c2b-bfe8-40af2cc31561",
+            "ip_range": "10.106.0.0/20",
+            "name": "racing-telemetry-vpc",
+            "region": "lon1",
+            "timeouts": null,
+            "urn": "do:vpc:6f9b907a-5b78-4c2b-bfe8-40af2cc31561"
+          },
+          "sensitive_attributes": [],
+          "private": "eyJlMmJmYjczMC1lY2FhLTExZTYtOGY4OC0zNDM2M2JjN2M0YzAiOnsiZGVsZXRlIjoxMjAwMDAwMDAwMDB9fQ=="
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}

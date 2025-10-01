@@ -1,0 +1,46 @@
+# DigitalOcean Configuration
+# Copy this file to terraform.tfvars and fill in your values
+
+# Required: Your DigitalOcean API token
+# Get it from: https://cloud.digitalocean.com/account/api/tokens
+do_token = "your-digitalocean-api-token-here"
+
+# SSH key path (default is fine for most users)
+ssh_public_key_path = "~/.ssh/id_rsa.pub"
+
+# Region (choose closest to your location or Arduino)
+# Options: nyc1, nyc3, sfo3, ams3, sgp1, lon1, fra1, tor1, blr1
+region = "nyc3"
+
+# Droplet size/pricing
+# s-1vcpu-1gb: $6/month (1GB RAM) - minimal
+# s-1vcpu-2gb: $12/month (2GB RAM) - recommended
+# s-2vcpu-2gb: $18/month (2GB RAM, 2 CPUs) - better performance
+# s-2vcpu-4gb: $24/month (4GB RAM) - high traffic
+droplet_size = "s-1vcpu-2gb"
+
+# Enable backups (adds 20% cost, e.g., $2.40 for $12 droplet)
+enable_backups = false
+
+# GitHub repository (optional, for auto-deployment)
+# Example: "https://github.com/yourusername/racing-telemetry.git"
+github_repo = ""
+
+# SSH access restriction (your public IP for security, or 0.0.0.0/0 for any)
+# Find your IP: curl ifconfig.me
+ssh_allowed_ips = ["0.0.0.0/0"]
+
+# API access (allow Arduino to POST data)
+# Use 0.0.0.0/0 to allow from anywhere (recommended for NB-IoT devices)
+api_allowed_ips = ["0.0.0.0/0"]
+
+# Reserved IP (static IP that persists if you destroy/recreate droplet)
+# Costs $4/month, useful if you have a domain
+use_reserved_ip = false
+
+# Domain configuration (optional)
+# Leave empty if you don't have a domain
+# Example: domain = "example.com", subdomain = "racing"
+# Will create: racing.example.com
+domain    = ""
+subdomain = "racing"

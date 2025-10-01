@@ -1,0 +1,116 @@
+#cloud-config
+
+# Update and upgrade packages
+package_update: true
+package_upgrade: true
+
+packages:
+  - git
+  - docker.io
+  - docker-compose
+  - ufw
+  - curl
+  - htop
+
+# Configure firewall
+runcmd:
+  # Enable and configure UFW
+  - ufw --force enable
+  - ufw allow 22/tcp
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw allow 8000/tcp
+
+  # Start Docker service
+  - systemctl start docker
+  - systemctl enable docker
+
+  # Install docker-compose v2 (compose plugin)
+  - mkdir -p /usr/local/lib/docker/cli-plugins
+  - curl -SL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64 -o /usr/local/lib/docker/cli-plugins/docker-compose
+  - chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+  - ln -sf /usr/local/lib/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose
+
+  # Create app directory
+  - mkdir -p /opt/racing-telemetry
+  - cd /opt/racing-telemetry
+
+  # Clone repository if provided
+  %{ if github_repo != "" }
+  - git clone ${github_repo} /opt/racing-telemetry
+  %{ endif }
+
+  # Create data directory for database
+  - mkdir -p /opt/racing-telemetry/data
+  - chmod 755 /opt/racing-telemetry/data
+
+  # Create directory for SSL certificates
+  - mkdir -p /opt/racing-telemetry/nginx/ssl
+
+  # Set proper permissions
+  - chown -R root:root /opt/racing-telemetry
+
+  # Start services (uncomment when ready)
+  # - cd /opt/racing-telemetry && docker-compose up -d
+
+write_files:
+  - path: /opt/racing-telemetry/README.deployment.txt
+    content: |
+      Racing Telemetry Server Deployment
+      ==================================
+
+      Server initialized via Terraform cloud-init.
+
+      Next Steps:
+      1. SSH into the server
+      2. Navigate to /opt/racing-telemetry
+      3. Upload your project files or clone from git
+      4. Run: docker-compose up -d
+      5. Check status: docker-compose ps
+      6. View logs: docker-compose logs -f
+
+      Useful Commands:
+      - Stop services: docker-compose down
+      - Restart: docker-compose restart
+      - Update: git pull && docker-compose up -d --build
+      - View API logs: docker-compose logs -f api
+      - View dashboard logs: docker-compose logs -f dashboard
+
+      URLs:
+      - Dashboard: http://<server-ip>
+      - API: http://<server-ip>:8000
+      - API Docs: http://<server-ip>:8000/docs
+      - API Help: http://<server-ip>:8000/help
+
+  - path: /opt/racing-telemetry/deploy.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -e
+
+      echo "Starting deployment..."
+
+      # Pull latest changes if git repo exists
+      if [ -d ".git" ]; then
+        echo "Pulling latest changes..."
+        git pull
+      fi
+
+      # Build and start containers
+      echo "Building and starting containers..."
+      docker-compose down
+      docker-compose up -d --build
+
+      echo "Deployment complete!"
+      echo "Checking service status..."
+      docker-compose ps
+
+# Final message
+final_message: |
+  Racing Telemetry Server is ready!
+  Cloud-init completed in $UPTIME seconds.
+
+  Next steps:
+  1. SSH: ssh root@$HOSTNAME
+  2. Navigate: cd /opt/racing-telemetry
+  3. Deploy: ./deploy.sh

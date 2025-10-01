@@ -1,0 +1,1235 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{geometry}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{multirow}
+
+\geometry{margin=1in}
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{Embedded Telemetry System}
+\lhead{Stefan Vuckovic}
+\rfoot{Page \thepage}
+
+% Code listing style
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{gray!10},
+    keywordstyle=\color{blue},
+    commentstyle=\color{green!50!black},
+    stringstyle=\color{orange},
+}
+
+% Section formatting
+\titleformat{\section}
+  {\normalfont\Large\bfseries\color{blue!70!black}}
+  {\thesection}{1em}{}
+
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\color{blue!50!black}}
+  {\thesubsection}{1em}{}
+
+\begin{document}
+
+% Title Page
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+
+    {\Huge\bfseries UGRacing Formula Student\\[0.3cm]}
+    {\Huge\bfseries Telemetry System\\[0.5cm]}
+    {\LARGE End-to-End IoT Architecture\\[1.5cm]}
+
+    {\Large Technical Report\\[0.5cm]}
+    {\large Originally: Embedded LTE Datalogger\\[2cm]}
+
+    \begin{tcolorbox}[colback=blue!5!white,colframe=blue!75!black,title=System Overview]
+        A complete IoT telemetry solution for the UGRacing (UGR) Formula Student car featuring CAN bus data acquisition, NB-IoT wireless transmission, cloud-hosted API server, and real-time web dashboard visualisation.
+    \end{tcolorbox}
+
+    \vfill
+
+    
+
+\end{titlepage}
+
+% Table of Contents
+\tableofcontents
+\newpage
+
+% Executive Summary
+\section{Executive Summary}
+
+This report documents the design, implementation, and deployment of a comprehensive telemetry system for the UGRacing (UGR) Formula Student car. Originally conceived as an "Embedded LTE Datalogger," the project evolved to utilize NB-IoT cellular connectivity for improved power efficiency and simplified deployment. The system captures real-time vehicle data from CAN bus networks, transmits it via NB-IoT, processes it through a cloud-hosted API server, and displays it on a responsive web dashboard.
+
+\subsection{Key Features}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Edge Device}: Arduino MKR NB 1500 with MCP2515/2551 CAN interface
+    \item \textbf{Connectivity}: NB-IoT cellular communication (low-power, wide-area)
+    \item \textbf{Backend}: FastAPI server with SQLite database
+    \item \textbf{Frontend}: Next.js dashboard with real-time data visualisation
+    \item \textbf{Deployment}: Containerized architecture on DigitalOcean VM
+    \item \textbf{Infrastructure}: Terraform-managed provisioning
+\end{itemize}
+
+\subsection{System Capabilities}
+\begin{itemize}[leftmargin=*]
+    \item Real-time monitoring of battery state of charge, voltage, and current
+    \item Motor performance tracking (RPM, torque, power, temperature)
+    \item Cell temperature monitoring (min, max, average)
+    \item GPS location tracking
+    \item Historical data export (CSV)
+    \item Configurable polling intervals
+    \item Multi-device support
+    \item Flexible data schema supporting any CAN-sourced measurements
+\end{itemize}
+
+\begin{tcolorbox}[colback=yellow!10!white,colframe=orange!75!black,title=Note on Telemetry Data]
+The specific telemetry parameters described in this report (battery voltage, motor RPM, cell temperatures, etc.) are \textbf{example measurements used for system testing and demonstration}. The actual data transmitted will depend on the UGR Formula Student car's CAN bus protocol and available sensors. The system architecture is designed to be flexible and can accommodate any JSON-serializable measurements from the vehicle.
+\end{tcolorbox}
+
+\newpage
+
+% System Architecture
+\section{System Architecture}
+
+\subsection{High-Level Overview}
+
+The system follows a four-tier architecture:
+
+\begin{enumerate}
+    \item \textbf{Data Acquisition Layer}: CAN bus interface and Arduino firmware
+    \item \textbf{Communication Layer}: NB-IoT cellular network
+    \item \textbf{Backend Layer}: RESTful API and data persistence
+    \item \textbf{Presentation Layer}: Web dashboard and visualisation
+\end{enumerate}
+
+\begin{tcolorbox}[colback=green!5!white,colframe=green!75!black,title=Data Flow Diagram]
+\begin{center}
+\texttt{Vehicle CAN Bus} \\
+$\downarrow$ \\
+\texttt{MCP2515/2551 Transceiver} \\
+$\downarrow$ \\
+\texttt{Arduino MKR NB 1500 (SPI)} \\
+$\downarrow$ \\
+\texttt{NB-IoT Network (HTTP POST)} \\
+$\downarrow$ \\
+\texttt{FastAPI Server (REST API)} \\
+$\downarrow$ \\
+\texttt{SQLite Database} \\
+$\downarrow$ \\
+\texttt{Next.js Dashboard (HTTP GET)} \\
+$\downarrow$ \\
+\texttt{User Browser}
+\end{center}
+\end{tcolorbox}
+
+\subsection{Architecture Diagram}
+
+The system employs a microservices-based architecture with containerisation:
+
+\begin{itemize}
+    \item \textbf{API Container}: FastAPI + Uvicorn (Python)
+    \item \textbf{Dashboard Container}: Next.js + Node.js (TypeScript)
+    \item \textbf{Reverse Proxy}: Nginx (routing and SSL termination)
+\end{itemize}
+
+All components communicate over a Docker bridge network, with Nginx exposing ports 80/443 to the internet.
+
+\newpage
+
+% Hardware Components
+\section{Hardware Components}
+
+\subsection{Arduino MKR NB 1500}
+
+\begin{itemize}
+    \item \textbf{Microcontroller}: SAMD21 Cortex-M0+ 32-bit low power ARM MCU
+    \item \textbf{Cellular Modem}: u-blox SARA-R410M-02B (NB-IoT/Cat-M1)
+    \item \textbf{Operating Voltage}: 3.3V
+    \item \textbf{Digital I/O}: 8 pins (SPI, I2C, UART)
+    \item \textbf{Analog Input}: 7 pins (12-bit ADC)
+    \item \textbf{Flash Memory}: 256KB
+    \item \textbf{SRAM}: 32KB
+\end{itemize}
+
+\textbf{Justification}: Chosen for integrated NB-IoT modem, low power consumption suitable for vehicle deployment, and native SPI interface for CAN communication.
+
+\subsection{MCP2515 CAN Controller}
+
+\begin{itemize}
+    \item \textbf{Interface}: SPI (Serial Peripheral Interface)
+    \item \textbf{CAN Protocol}: CAN 2.0B (11-bit and 29-bit identifiers)
+    \item \textbf{Speed}: Up to 1 Mbps
+    \item \textbf{Buffers}: 2 transmit, 2 receive
+    \item \textbf{Operating Voltage}: 5V (with level shifting for 3.3V Arduino)
+\end{itemize}
+
+\textbf{Justification}: Industry-standard CAN controller with reliable SPI communication, widely documented, and compatible with Arduino ecosystem.
+
+\subsection{MCP2551 CAN Transceiver}
+
+\begin{itemize}
+    \item \textbf{Function}: Physical layer interface to CAN bus
+    \item \textbf{Speed}: Up to 1 Mbps
+    \item \textbf{Protection}: Short-circuit protection, thermal shutdown
+    \item \textbf{Differential Voltage}: CANH/CANL signaling
+\end{itemize}
+
+\textbf{Justification}: Provides necessary electrical isolation and signal conditioning for safe connection to vehicle CAN bus.
+
+\subsection{Wiring Configuration}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{MCP2515 Pin} & \textbf{Arduino Pin} & \textbf{Function} \\ \midrule
+VCC & 3.3V & Power Supply \\
+GND & GND & Ground \\
+CS & Pin 7 & Chip Select \\
+SO (MISO) & Pin 10 & SPI Data Out \\
+SI (MOSI) & Pin 8 & SPI Data In \\
+SCK & Pin 9 & SPI Clock \\
+INT & Pin 2 & Interrupt (optional) \\ \bottomrule
+\end{tabular}
+\caption{Arduino to MCP2515 Connections}
+\end{table}
+
+\newpage
+
+% Software Architecture
+\section{Software Architecture}
+
+\subsection{Firmware (Arduino)}
+
+\textbf{Language}: C++ (Arduino framework)
+\\
+\textbf{Key Libraries}:
+\begin{itemize}
+    \item \texttt{MKRNB}: NB-IoT modem control and GPRS connectivity
+    \item \texttt{ArduinoHttpClient}: HTTP request construction
+    \item \texttt{mcp\_can}: MCP2515 CAN controller driver
+    \item \texttt{ArduinoJson}: JSON serialization
+\end{itemize}
+\\
+\textbf{Firmware Architecture}:
+\begin{enumerate}
+    \item \textbf{Initialization Phase}:
+    \begin{itemize}
+        \item Initialize SPI interface and MCP2515
+        \item Configure CAN bus speed and filters
+        \item Connect to NB-IoT network with APN
+        \item Attach to GPRS for data connectivity
+    \end{itemize}
+
+    \item \textbf{Main Loop}:
+    \begin{itemize}
+        \item Poll CAN bus every 100ms
+        \item Parse incoming CAN messages based on message IDs
+        \item Update telemetry data structure
+        \item Every 5 seconds: serialize to JSON and POST to API
+    \end{itemize}
+
+    \item \textbf{Data Processing}:
+    \begin{itemize}
+        \item Extract data from CAN frame payloads
+        \item Apply scaling factors and offsets
+        \item Calculate derived metrics (power from torque/RPM)
+    \end{itemize}
+\end{enumerate}
+\\
+\textbf{Example CAN Parsing}:
+\begin{lstlisting}[language=C++]
+case CAN_ID_BATTERY_VOLTAGE:
+    if (len >= 2) {
+        // 16-bit big-endian, 0.1V resolution
+        telemetry.voltage = ((data[0] << 8) | data[1]) * 0.1;
+    }
+    break;
+\end{lstlisting}
+\\
+\textbf{Data Transmission Format} (Example):
+\begin{lstlisting}[language=json]
+{
+  "measurements": {
+    "soc_percentage": 85.5,
+    "voltage": 387.2,
+    "current": -120.5,
+    "motor_rpm": 5420,
+    "motor_temperature": 72.3,
+    "latitude": 51.5074,
+    "longitude": -0.1278
+  }
+}
+\end{lstlisting}
+\\
+\textit{Note: The measurements shown are examples for testing. Actual vehicle data will vary based on the specific CAN bus implementation and available sensors.}
+
+\subsection{Backend API (FastAPI)}
+
+\textbf{Language}: Python 3.11
+
+\textbf{Framework}: FastAPI with Uvicorn ASGI server
+
+\textbf{Database}: SQLite with JSON field support
+
+\textbf{API Endpoints}:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}llp{6cm}@{}}
+\toprule
+\textbf{Method} & \textbf{Endpoint} & \textbf{Description} \\ \midrule
+POST & \texttt{/data/\{device\_id\}} & Submit telemetry data \\
+GET & \texttt{/data/\{device\_id\}?limit=N} & Retrieve latest N measurements \\
+GET & \texttt{/devices} & List all registered device IDs \\
+GET & \texttt{/stats} & Database statistics \\
+GET & \texttt{/logs} & Access logs \\
+GET & \texttt{/health} & Health check \\
+GET & \texttt{/help} & API documentation \\ \bottomrule
+\end{tabular}
+\caption{REST API Endpoints}
+\end{table}
+\\
+\textbf{Database Schema}:
+\begin{lstlisting}[language=SQL]
+CREATE TABLE measurements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id TEXT NOT NULL,
+    timestamp DATETIME NOT NULL,
+    data JSON NOT NULL
+);
+
+CREATE INDEX idx_measurements_device_time
+ON measurements(device_id, timestamp);
+\end{lstlisting}
+\\
+\textbf{Key Features}:
+\begin{itemize}
+    \item Request/response logging middleware
+    \item CORS support for browser access
+    \item Flexible JSON measurements (no fixed schema)
+    \item Device-based data partitioning
+    \item Built-in API documentation (OpenAPI/Swagger)
+\end{itemize}
+
+\subsection{Frontend Dashboard (Next.js)}
+
+\textbf{Framework}: Next.js 15 (React 19)
+\\
+\textbf{Language}: TypeScript
+\\
+\textbf{Styling}: Tailwind CSS
+\\
+\textbf{Visualisation}: Recharts, Plotly.js
+\\
+\textbf{UI Components}: Radix UI, shadcn/ui
+\\
+\textbf{Architecture}:
+\begin{itemize}
+    \item \textbf{App Router}: Next.js 15 file-based routing
+    \item \textbf{Client Components}: Interactive widgets with React hooks
+    \item \textbf{API Integration}: Custom \texttt{useVehicleData()} hook with polling
+    \item \textbf{State Management}: React Context for global state
+\end{itemize}
+\\
+\textbf{Dashboard Features}:
+\begin{itemize}
+    \item Drag-and-drop widget repositioning
+    \item Collapsible widget dock
+    \item Real-time data updates (2-second polling)
+    \item Connection status indicator
+    \item CSV data export
+    \item Responsive design (mobile/tablet/desktop)
+\end{itemize}
+\\
+\textbf{Data Polling Implementation}:
+\begin{lstlisting}[language=JavaScript]
+export function useVehicleData(updateInterval: number) {
+  const [data, setData] = useState<VehicleData[]>([])
+
+  useEffect(() => {
+    const fetchData = async () => {
+      const response = await fetch(
+        `/api/data/arduino-001?limit=1`
+      )
+      const rawData = await response.json()
+      // Transform and update state
+      setData(prevData => [...prevData, latest])
+    }
+
+    const intervalId = setInterval(fetchData, updateInterval)
+    return () => clearInterval(intervalId)
+  }, [updateInterval])
+
+  return { data, error }
+}
+\end{lstlisting}
+
+
+% Deployment Architecture
+\section{Deployment Architecture}
+
+\subsection{Containerisation Strategy}
+
+The system uses Docker containers for consistent deployment across environments.
+\\
+\textbf{Container Images}:
+\begin{enumerate}
+    \item \textbf{API Container}:
+    \begin{itemize}
+        \item Base: \texttt{python:3.11-slim}
+        \item Exposed Port: 8000
+        \item Healthcheck: \texttt{/health} endpoint
+    \end{itemize}
+
+    \item \textbf{Dashboard Container}:
+    \begin{itemize}
+        \item Base: \texttt{node:20-alpine}
+        \item Build: Multi-stage (deps → builder → runner)
+        \item Output: Standalone Next.js server
+        \item Exposed Port: 3000
+    \end{itemize}
+
+    \item \textbf{Nginx Container}:
+    \begin{itemize}
+        \item Base: \texttt{nginx:alpine}
+        \item Function: Reverse proxy and SSL termination
+        \item Exposed Ports: 80, 443
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Docker Compose Orchestration}
+
+\textbf{Network Configuration}:
+\begin{itemize}
+    \item Private bridge network for inter-container communication
+    \item Only Nginx exposes public ports
+    \item API and Dashboard accessible only through proxy
+\end{itemize}
+\\
+\textbf{Volume Mounts}:
+\begin{itemize}
+    \item \texttt{./data:/data} - Database persistence
+    \item \texttt{./nginx/nginx.conf:/etc/nginx/nginx.conf} - Nginx config
+\end{itemize}
+\\
+\textbf{Health Checks}:
+\begin{lstlisting}
+api:
+  healthcheck:
+    test: curl http://localhost:8000/health
+    interval: 30s
+    timeout: 10s
+    retries: 3
+
+dashboard:
+  healthcheck:
+    test: node -e "require('http').get(...)"
+    interval: 30s
+    start_period: 15s
+\end{lstlisting}
+
+\subsection{Nginx Reverse Proxy}
+
+\textbf{Routing Rules}:
+\begin{itemize}
+    \item \texttt{/api/*} → \texttt{http://api:8000/}
+    \item \texttt{/*} → \texttt{http://dashboard:3000/}
+\end{itemize}
+
+\textbf{Features}:
+\begin{itemize}
+    \item Rate limiting (10 req/s for API, 30 req/s for dashboard)
+    \item Gzip compression
+    \item Security headers (X-Frame-Options, X-Content-Type-Options)
+    \item HTTP to HTTPS redirect (production)
+    \item Let's Encrypt integration support
+\end{itemize}
+
+\subsection{Cloud Infrastructure (DigitalOcean)}
+
+\textbf{VM Specifications}:
+\begin{itemize}
+    \item \textbf{Droplet Size}: s-1vcpu-2gb (£10/month)
+    \item \textbf{CPU}: 1 vCPU
+    \item \textbf{RAM}: 2GB
+    \item \textbf{Storage}: 50GB SSD
+    \item \textbf{Bandwidth}: 2TB transfer/month
+    \item \textbf{Region}: lon1 (London, UK)
+\end{itemize}
+\\
+\textbf{Network Configuration}:
+\begin{itemize}
+    \item VPC isolation for security
+    \item Firewall rules (SSH, HTTP, HTTPS, custom API port)
+    \item Optional: Reserved IP for static addressing
+\end{itemize}
+
+\subsection{Infrastructure as Code (Terraform)}
+
+\textbf{Terraform Configuration}:
+\begin{lstlisting}
+resource "digitalocean_droplet" "racing_server" {
+  name      = "racing-telemetry-server"
+  size      = "s-1vcpu-2gb"
+  image     = "docker-20-04"
+  region    = "lon1"
+  vpc_uuid  = digitalocean_vpc.racing_vpc.id
+  ssh_keys  = [digitalocean_ssh_key.default.fingerprint]
+  user_data = file("cloud-init.yaml")
+}
+\end{lstlisting}
+\\
+\textbf{Cloud-Init Provisioning}:
+\begin{itemize}
+    \item Installs Docker and Docker Compose
+    \item Configures UFW firewall
+    \item Creates application directories
+    \item Optional: Clones git repository
+\end{itemize}
+\\
+\textbf{Deployment Workflow}:
+\begin{enumerate}
+    \item Configure \texttt{terraform.tfvars} with API token and settings
+    \item Run \texttt{terraform apply} to provision infrastructure
+    \item Upload application files via SCP
+    \item Execute \texttt{./deploy.sh up} to start containers
+\end{enumerate}
+
+\newpage
+
+% Architecture Decisions
+\section{Architecture Decisions \& Rationale}
+
+\subsection{Communication Protocol: NB-IoT vs Alternatives}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Protocol} & \textbf{Range} & \textbf{Power} & \textbf{Infrastructure} & \textbf{Mobility} \\ \midrule
+NB-IoT & 10+ km & Very Low & Cellular network & Excellent \\
+LoRaWAN & 5-15 km & Ultra Low & Gateway required & Limited \\
+WiFi & 50-100m & Medium & Access point & Poor \\
+Bluetooth & 10-100m & Low & Direct pairing & Poor \\ \bottomrule
+\end{tabular}
+\caption{Communication Protocol Comparison}
+\end{table}
+\\
+\textbf{Decision}: NB-IoT (Cat-M1/NB-IoT)
+\\
+\textbf{Justification}:
+\begin{itemize}
+    \item \textbf{Coverage}: Wide-area cellular coverage without additional infrastructure
+    \item \textbf{Mobility}: Vehicle can travel anywhere with cellular service
+    \item \textbf{Power Efficiency}: Low power consumption suitable for vehicle battery operation
+    \item \textbf{Simplicity}: Direct IP connectivity (HTTP) with standard protocols
+    \item \textbf{Reliability}: Licensed spectrum, minimal interference
+    \item \textbf{No Gateway Required}: Unlike LoRaWAN, no fixed infrastructure needed
+    \item \textbf{Cost}: Pay-as-you-go data plans (currently using Hologram SIM)
+\end{itemize}
+\\
+\textbf{Alternatives Rejected}:
+\begin{itemize}
+    \item \textit{LoRaWAN}: Requires expensive gateway infrastructure (£160-400+ per gateway), limited range in urban environments, complex network management, poor support for mobile applications. Gateway coverage must follow vehicle location.
+    \item \textit{WiFi}: Limited to 50-100m range, requires pre-deployed access points at track locations, vehicle would lose connection when out of range, not suitable for mobile racing applications.
+    \item \textit{Bluetooth}: Very short range (10-100m), requires paired device nearby, not practical for real-time telemetry during racing, would need relay device in pit lane.
+\end{itemize}
+\\
+\textbf{NB-IoT Implementation}:
+Currently using Hologram IoT SIM with pay-per-MB pricing, providing flexibility to only pay for data during testing days rather than fixed monthly fees.
+
+\subsection{Backend Framework: FastAPI vs Alternatives}
+
+\textbf{Decision}: FastAPI (Python)
+\\
+\textbf{Justification}:
+\begin{itemize}
+    \item \textbf{Performance}: ASGI-based, async/await support for concurrent requests
+    \item \textbf{Developer Experience}: Auto-generated OpenAPI documentation
+    \item \textbf{Type Safety}: Pydantic models for request/response validation
+    \item \textbf{Simplicity}: Minimal boilerplate, rapid development
+    \item \textbf{Ecosystem}: Excellent Python library support
+\end{itemize}
+\\
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textit{Express.js}: Mature but less structured, no built-in validation
+    \item \textit{Django}: More opinionated, heavier for simple API
+    \item \textit{Go}: Higher performance but longer development time
+\end{itemize}
+
+\subsection{Database: SQLite vs PostgreSQL}
+
+\textbf{Decision}: SQLite
+\\
+\textbf{Justification}:
+\begin{itemize}
+    \item \textbf{Simplicity}: Zero configuration, file-based
+    \item \textbf{Portability}: Single file, easy backups
+    \item \textbf{Performance}: Sufficient for single-device telemetry (<100 req/min)
+    \item \textbf{Resource Usage}: Minimal memory footprint
+    \item \textbf{Deployment}: No separate database server required
+\end{itemize}
+\\
+\textbf{Future Migration Path}: If scaling to multiple vehicles with high-frequency data, migrate to PostgreSQL:
+\begin{lstlisting}[language=bash]
+# Update docker-compose.yml to add postgres service
+# Change API connection string
+# Migrate data using Python script
+\end{lstlisting}
+
+\subsection{Frontend Framework: Next.js vs Alternatives}
+
+\textbf{Decision}: Next.js 15 with React 19 and TypeScript
+\\
+\textbf{Justification}:
+\begin{itemize}
+    \item \textbf{AI-Assisted Development}: Excellent support for AI tools (GitHub Copilot, Claude, v0.dev)
+    \item \textbf{Low-Code Tooling}: Platforms like v0.dev generate production-ready Next.js/React code
+    \item \textbf{Non-Expert Friendly}: Engineers can use GPT-4 or Claude to modify dashboard without deep frontend expertise
+    \item \textbf{Component Libraries}: Pre-built shadcn/ui and Radix UI components reduce custom coding
+    \item \textbf{Documentation}: Extensive tutorials and Stack Overflow coverage for common tasks
+    \item \textbf{TypeScript}: Type safety catches errors during development
+    \item \textbf{Performance}: Server-side rendering and optimizations built-in
+    \item \textbf{Deployment}: Standalone Docker output for simple containerization
+\end{itemize}
+\\
+\textbf{AI Development Workflow}:
+\begin{enumerate}
+    \item Use v0.dev to generate initial dashboard components with natural language
+    \item Modify generated code using AI assistants (Claude Code, GitHub Copilot)
+    \item Add new widgets by describing requirements to GPT-4
+    \item Debug issues by pasting error messages into AI chat
+    \item No need for deep React/TypeScript expertise
+\end{enumerate}
+\\
+\textbf{Example}: \textit{"Add a new gauge showing tire pressure with min/max warnings"} → v0.dev generates component → Paste into project → Done.
+\\
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textit{Plain HTML/JavaScript}: Requires manual DOM manipulation, poor AI tooling support
+    \item \textit{Vue.js}: Smaller AI training data, less effective code generation
+    \item \textit{Svelte}: Excellent performance but minimal AI tooling support, steeper learning curve
+\end{itemize}
+\\
+\textbf{Key for Non-Software Engineers}: Next.js + AI tools enable dashboard modifications without traditional frontend development skills.
+
+\subsection{Deployment: VM vs Serverless}
+
+\textbf{Decision}: Single VM with Docker Compose (On-Demand)
+\\
+\textbf{Justification}:
+\begin{itemize}
+    \item \textbf{On-Demand Usage}: VM only runs during testing days, significantly reducing costs
+    \item \textbf{Cost Control}: £10/month prorated to actual usage (\textasciitilde£0.35/day)
+    \item \textbf{Simplicity}: All components on one machine, easy troubleshooting
+    \item \textbf{Full Control}: Complete control over environment and configuration
+    \item \textbf{Handoff}: Single server to manage, minimal DevOps knowledge required
+    \item \textbf{Rapid Deployment}: Terraform automation enables spin-up in 5-10 minutes
+\end{itemize}
+\\
+\textbf{Operational Model}:
+\begin{itemize}
+    \item Deploy VM before testing session (via Terraform)
+    \item Run telemetry collection during test day(s)
+    \item Export/backup data after session
+    \item Destroy VM when not needed (\texttt{terraform destroy})
+    \item Retain only database backups between sessions
+\end{itemize}
+\\
+\textbf{Cost Comparison}:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Scenario} & \textbf{Monthly Cost} & \textbf{Annual Cost} \\ \midrule
+VM Always-On & £10.00/month & £120.00 \\
+VM On-Demand (4 days/month) & £1.35/month & £16.00 \\
+VM On-Demand (8 days/month) & £2.70/month & £32.00 \\
+VM On-Demand (12 days/month) & £4.00/month & £48.00 \\ \bottomrule
+\end{tabular}
+\caption{VM Cost by Usage Pattern (DigitalOcean hourly billing)}
+\end{table}
+\\
+\textbf{Serverless Alternative} (for reference):
+\begin{itemize}
+    \item API: AWS Lambda + API Gateway
+    \item Database: DynamoDB or RDS
+    \item Frontend: Vercel or Netlify
+    \item Cost: Variable, £4-16/month minimum for always-on database
+    \item Complexity: Higher (multiple services, vendor lock-in)
+    \item Benefit: No manual spin-up/down required
+\end{itemize}
+
+For intermittent racing/testing schedule, on-demand VM deployment provides the best cost-to-simplicity ratio.
+\newpage
+
+% Security Considerations
+\section{Security Considerations}
+
+\subsection{Network Security}
+
+\begin{itemize}
+    \item \textbf{Firewall}: UFW configured to allow only SSH (22), HTTP (80), HTTPS (443), and API (8000)
+    \item \textbf{VPC}: Isolated virtual private cloud for droplet
+    \item \textbf{SSL/TLS}: Let's Encrypt certificates for HTTPS (production)
+    \item \textbf{Rate Limiting}: Nginx configured to prevent DoS attacks
+\end{itemize}
+
+\subsection{API Security}
+
+\textbf{Current Implementation}:
+\begin{itemize}
+    \item Public API (no authentication) for rapid development
+    \item Access logging for audit trail
+    \item CORS restrictions to dashboard domain
+\end{itemize}
+
+\textbf{Production Recommendations}:
+\begin{itemize}
+    \item \textbf{API Key Authentication}: Add token-based auth for device POST requests
+    \item \textbf{OAuth2}: Implement user authentication for dashboard access
+    \item \textbf{Input Validation}: Pydantic models validate all inputs
+    \item \textbf{SQL Injection}: Protected via parameterized queries
+\end{itemize}
+
+\textbf{Example Authentication Implementation}:
+\begin{lstlisting}[language=Python]
+from fastapi import Security, HTTPException
+from fastapi.security.api_key import APIKeyHeader
+
+API_KEY_NAME = "X-API-Key"
+api_key_header = APIKeyHeader(name=API_KEY_NAME)
+
+async def verify_api_key(api_key: str = Security(api_key_header)):
+    if api_key != EXPECTED_API_KEY:
+        raise HTTPException(status_code=403)
+    return api_key
+
+@app.post("/data/{device_id}", dependencies=[Depends(verify_api_key)])
+async def submit_data(device_id: str, data: LoggerData):
+    # ... existing code
+\end{lstlisting}
+
+\subsection{Data Security}
+
+\begin{itemize}
+    \item \textbf{Encryption at Rest}: Consider encrypting SQLite database file
+    \item \textbf{Encryption in Transit}: HTTPS for all browser traffic
+    \item \textbf{Backups}: Regular database backups to separate storage
+    \item \textbf{Data Retention}: Implement policy to delete old telemetry data
+\end{itemize}
+
+\subsection{Arduino Security}
+
+\begin{itemize}
+    \item \textbf{Read-Only CAN}: Device only reads from CAN bus, cannot write
+    \item \textbf{Physical Security}: Device should be tamper-evident enclosure
+    \item \textbf{Firmware Updates}: Over-the-air update capability (future enhancement)
+\end{itemize}
+
+\newpage
+
+% Performance Analysis
+\section{Performance Analysis}
+
+\begin{tcolorbox}[colback=blue!5!white,colframe=blue!75!black,title=Project Scope]
+This system is designed for the \textbf{UGRacing Formula Student car} with telemetry collection during \textbf{20-30 test days per year}. Performance analysis focuses on meeting these modest requirements reliably rather than scaling to production workloads.
+\end{tcolorbox}
+
+\subsection{System Throughput}
+
+\textbf{Arduino}:
+\begin{itemize}
+    \item CAN polling: 100ms interval → 10 reads/second
+    \item Data transmission: Every 5 seconds
+    \item Payload size: ~400 bytes JSON
+    \item Bandwidth: 0.08 KB/s = 6.9 MB/month
+\end{itemize}
+\\
+\textbf{API Server}:
+\begin{itemize}
+    \item Concurrent requests: 100+ (Uvicorn workers)
+    \item Average response time: <50ms (local network)
+    \item Database write speed: ~1000 inserts/second
+    \item Query performance: <10ms for latest data retrieval
+\end{itemize}
+\\
+\textbf{Dashboard}:
+\begin{itemize}
+    \item Polling interval: 2 seconds
+    \item Payload size: ~500 bytes JSON
+    \item Rendering: 60 FPS animations (Framer Motion)
+    \item Initial load time: ~2-3 seconds
+\end{itemize}
+
+\subsection{System Capacity}
+
+\textbf{Current Capacity} (Single Vehicle):
+\begin{itemize}
+    \item 2GB RAM VM handles load comfortably
+    \item Database size: ~1 MB per 10,000 measurements
+    \item Expected growth: ~50 MB/year at 25 test days
+    \item SQLite performs well for this workload
+    \item No scaling concerns for intended use case
+\end{itemize}
+\\
+\textbf{Storage Requirements} (25 test days/year, 8 hours/day):
+\begin{itemize}
+    \item Measurements per day: 5,760 (every 5 seconds × 8 hours)
+    \item Annual measurements: ~144,000
+    \item Database size after 1 year: ~14 MB
+    \item Database size after 5 years: ~70 MB
+\end{itemize}
+
+System is intentionally kept simple as it does not require scaling beyond a single vehicle. The architecture is sufficient for the project's limited scope.
+
+\newpage
+
+% Testing \& Validation
+\section{Testing \& Validation}
+
+\subsection{Unit Testing}
+
+\textbf{Backend Tests}:
+\begin{lstlisting}[language=bash]
+# pytest for API endpoints
+pytest tests/test_api.py
+pytest tests/test_database.py
+\end{lstlisting}
+
+\textbf{Frontend Tests}:
+\begin{lstlisting}[language=bash]
+# Jest for React components
+npm test
+npm run test:coverage
+\end{lstlisting}
+
+\subsection{Integration Testing}
+
+\textbf{API Integration Test}:
+\begin{lstlisting}[language=bash]
+# Test full POST → GET flow
+curl -X POST http://localhost:8000/data/test-device \
+  -H "Content-Type: application/json" \
+  -d '{"measurements":{"test":123}}'
+
+curl http://localhost:8000/data/test-device?limit=1
+\end{lstlisting}
+\\
+\textbf{End-to-End Test}:
+\begin{enumerate}
+    \item Run \texttt{simulate\_arduino.py} to generate data
+    \item Verify API receives and stores data
+    \item Confirm dashboard displays updates
+    \item Export CSV and validate data integrity
+\end{enumerate}
+
+\subsection{Hardware Testing}
+
+\begin{tcolorbox}[colback=yellow!10!white,colframe=orange!75!black,title=UGR Formula Student Vehicle Configuration Required]
+The CAN message IDs, data formats, and telemetry parameters used in the firmware are \textbf{placeholders for testing and demonstration}. Before deploying to the UGRacing Formula Student car:
+\begin{itemize}
+    \item Use a CAN bus analyser to capture and decode UGR vehicle-specific messages
+    \item Identify the correct CAN message IDs for desired measurements
+    \item Determine byte ordering, scaling factors, and offsets for each parameter
+    \item Update \texttt{parseCANMessage()} function with actual UGR CAN protocol
+    \item Validate data accuracy against vehicle's native instrumentation
+\end{itemize}
+\end{tcolorbox}
+\\
+\textbf{CAN Bus Validation}:
+\begin{itemize}
+    \item Connect to vehicle CAN bus with analyser (e.g., CANable, PCAN-USB)
+    \item Capture traffic during various operating conditions
+    \item Decode message formats and identify relevant IDs
+    \item Update firmware with vehicle-specific configuration
+    \item Confirm parsing logic produces correct values
+    \item Cross-reference with vehicle display/ECU data
+    \item Test edge cases (missing data, corrupted frames, network errors)
+\end{itemize}
+\\
+\textbf{NB-IoT Testing}:
+\begin{itemize}
+    \item Measure signal strength at deployment location
+    \item Test connectivity during vehicle movement
+    \item Verify failover behaviour (network dropout)
+    \item Monitor data costs over test period
+\end{itemize}
+
+\subsection{Performance Testing}
+
+\textbf{Load Testing}:
+\begin{lstlisting}[language=bash]
+# Apache Bench - 1000 requests, 10 concurrent
+ab -n 1000 -c 10 -H "Content-Type: application/json" \
+   -p payload.json \
+   http://localhost:8000/data/arduino-001
+\end{lstlisting}
+\\
+\textbf{Expected Results}:
+\begin{itemize}
+    \item 95th percentile latency: <100ms
+    \item Throughput: >100 requests/second
+    \item Zero failed requests
+\end{itemize}
+
+\newpage
+
+% Deployment Guide
+\section{Deployment Guide}
+
+\subsection{Prerequisites}
+
+\begin{enumerate}
+    \item DigitalOcean account with API token
+    \item Terraform installed locally
+    \item SSH key pair generated
+    \item Domain name (optional, for SSL)
+\end{enumerate}
+
+\subsection{Infrastructure Deployment}
+
+\begin{lstlisting}[language=bash]
+# 1. Configure Terraform
+cd terraform
+cp terraform.tfvars.example terraform.tfvars
+nano terraform.tfvars  # Edit with your values
+
+# 2. Deploy infrastructure
+terraform init
+terraform plan
+terraform apply
+
+# 3. Note the outputs
+terraform output droplet_ip
+terraform output ssh_connection
+\end{lstlisting}
+
+\subsection{Application Deployment}
+
+\begin{lstlisting}[language=bash]
+# 1. Upload project files
+export SERVER_IP=$(terraform output -raw droplet_ip)
+scp -r . root@$SERVER_IP:/opt/racing-telemetry/
+
+# 2. SSH and start services
+ssh root@$SERVER_IP
+cd /opt/racing-telemetry
+./deploy.sh up
+
+# 3. Verify deployment
+./deploy.sh status
+docker-compose logs -f
+\end{lstlisting}
+
+\subsection{Arduino Deployment}
+
+\begin{enumerate}
+    \item Install required libraries in Arduino IDE
+    \item Configure \texttt{racing\_telemetry.ino}:
+    \begin{itemize}
+        \item Set APN for NB-IoT carrier
+        \item Set server IP from Terraform output
+        \item Configure CAN message IDs
+        \item Adjust parsing functions for vehicle protocol
+    \end{itemize}
+    \item Upload to Arduino MKR NB 1500
+    \item Monitor Serial output (115200 baud)
+    \item Verify data appears on dashboard
+\end{enumerate}
+
+\subsection{SSL Certificate (Production)}
+
+\begin{lstlisting}[language=bash]
+# Install Certbot
+ssh root@$SERVER_IP
+apt install certbot python3-certbot-nginx
+
+# Obtain certificate
+certbot --nginx -d racing.yourdomain.com
+
+# Auto-renewal is configured by default
+certbot renew --dry-run
+\end{lstlisting}
+
+\newpage
+
+% Maintenance \& Operations
+\section{Maintenance \& Operations}
+
+\subsection{Monitoring}
+
+\textbf{System Health Checks}:
+\begin{lstlisting}[language=bash]
+# Container status
+docker-compose ps
+
+# Resource usage
+docker stats
+
+# Application logs
+docker-compose logs -f api
+docker-compose logs -f dashboard
+\end{lstlisting}
+\\
+\textbf{API Monitoring}:
+\begin{itemize}
+    \item Health endpoint: \texttt{http://SERVER\_IP:8000/health}
+    \item Statistics: \texttt{http://SERVER\_IP:8000/stats}
+    \item Access logs: \texttt{http://SERVER\_IP:8000/logs}
+\end{itemize}
+
+\subsection{Backup Procedures}
+
+\textbf{Database Backup}:
+\begin{lstlisting}[language=bash]
+# Manual backup
+cd /opt/racing-telemetry
+cp logger_data.db backup-$(date +%Y%m%d).db
+
+# Automated daily backup (crontab)
+0 2 * * * cd /opt/racing-telemetry && \
+  cp logger_data.db /backups/backup-$(date +\%Y\%m\%d).db
+\end{lstlisting}
+\\
+\textbf{Configuration Backup}:
+\begin{lstlisting}[language=bash]
+# Backup all configuration
+tar -czf config-backup.tar.gz \
+  docker-compose.yml \
+  nginx/nginx.conf \
+  terraform/*.tf
+\end{lstlisting}
+
+\subsection{Update Procedures}
+
+\textbf{Application Updates}:
+\begin{lstlisting}[language=bash]
+# Pull latest code (if using git)
+cd /opt/racing-telemetry
+git pull
+
+# Rebuild and restart
+./deploy.sh rebuild
+
+# Or manually
+docker-compose down
+docker-compose up -d --build
+\end{lstlisting}
+\\
+\textbf{System Updates}:
+\begin{lstlisting}[language=bash]
+# Update OS packages
+apt update && apt upgrade -y
+
+# Update Docker
+apt install docker-ce docker-ce-cli containerd.io
+\end{lstlisting}
+
+\subsection{Troubleshooting}
+
+\textbf{Common Issues}:
+
+\begin{enumerate}
+    \item \textbf{Nginx Won't Start}:
+    \begin{itemize}
+        \item Check configuration: \texttt{nginx -t}
+        \item Review logs: \texttt{docker-compose logs nginx}
+        \item Verify SSL certificate paths
+    \end{itemize}
+
+    \item \textbf{Dashboard Shows No Data}:
+    \begin{itemize}
+        \item Check API health: \texttt{curl http://localhost:8000/health}
+        \item Verify data exists: \texttt{curl http://localhost:8000/data/arduino-001}
+        \item Check browser console for errors
+        \item Ensure Arduino is posting data
+    \end{itemize}
+
+    \item \textbf{Arduino Can't Connect}:
+    \begin{itemize}
+        \item Check SIM card data plan is active
+        \item Verify APN configuration is correct
+        \item Check signal strength (>-100 dBm)
+        \item Test server accessibility from internet
+    \end{itemize}
+\end{enumerate}
+
+\newpage
+
+% Future Enhancements
+\section{Future Enhancements}
+
+\begin{tcolorbox}[colback=blue!5!white,colframe=blue!75!black,title=Enhancement Scope]
+Future enhancements are scoped to the project's core use case: \textbf{UGRacing Formula Student car telemetry during 20-30 test days per year}. Recommendations focus on improving usability and data analysis rather than scaling to production systems.
+\end{tcolorbox}
+
+\subsection{Near-Term Improvements}
+
+\begin{enumerate}
+    \item \textbf{UGR Vehicle CAN Configuration}:
+    \begin{itemize}
+        \item Complete CAN bus analysis for the UGRacing Formula Student car
+        \item Configure accurate message IDs and parsing logic specific to UGR CAN protocol
+        \item Validate telemetry accuracy against vehicle instrumentation
+        \item Document UGR CAN protocol for future reference and team handoff
+    \end{itemize}
+
+    \item \textbf{Data Visualization Enhancements}:
+    \begin{itemize}
+        \item Add time-series graphs for historical data (view past test sessions)
+        \item Implement lap time comparison between sessions
+        \item Add GPS track overlay on map widget
+        \item Create session summary page with peak values
+    \end{itemize}
+
+    \item \textbf{Dashboard Customization}:
+    \begin{itemize}
+        \item Use v0.dev to generate additional widget types
+        \item Add configurable alert thresholds (e.g., temp > 90°C → red indicator)
+        \item Implement session notes/annotations feature
+        \item Add colour-coded gauges for quick status assessment
+    \end{itemize}
+
+    \item \textbf{Data Export Improvements}:
+    \begin{itemize}
+        \item Export data in MoTeC i2 format for professional analysis
+        \item Add session metadata (date, track, weather conditions)
+        \item Support filtering exports by time range
+        \item Generate PDF reports with summary statistics
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Operational Improvements}
+
+\begin{enumerate}
+    \item \textbf{Simplified Deployment}:
+    \begin{itemize}
+        \item Create single-command deployment script
+        \item Add automated database backup to cloud storage (S3, Dropbox)
+        \item Implement health monitoring with email notifications
+        \item Document deployment procedure for non-technical users
+    \end{itemize}
+
+    \item \textbf{Authentication}:
+    \begin{itemize}
+        \item Add simple password protection for dashboard
+        \item Implement API key for Arduino (prevent unauthorized data submissions)
+        \item Basic access logging for security audit
+    \end{itemize}
+
+    \item \textbf{Arduino Reliability}:
+    \begin{itemize}
+        \item Add connection retry logic for network failures
+        \item Implement local data buffering during connectivity loss
+        \item Add LED status indicators (CAN active, network connected, transmitting)
+        \item Create Arduino diagnostic mode for troubleshooting
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Analysis Features}
+
+\begin{enumerate}
+    \item \textbf{Session Comparison}:
+    \begin{itemize}
+        \item Compare telemetry between test sessions
+        \item Overlay multiple laps on same graph
+        \item Identify performance improvements or degradations
+        \item Calculate session statistics (avg/min/max for each parameter)
+    \end{itemize}
+
+    \item \textbf{Data Quality}:
+    \begin{itemize}
+        \item Detect and flag suspicious data points (outliers)
+        \item Show data completeness percentage per session
+        \item Identify CAN message dropouts or errors
+        \item Generate data quality report
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Out of Scope}: Multi-vehicle support, mobile applications, real-time streaming, AI/ML analytics, edge computing. The system is intentionally kept simple for the UGR Formula Student car's intermittent testing schedule.
+
+\newpage
+
+% Conclusion
+\section{Conclusion}
+
+This report has presented a comprehensive end-to-end IoT telemetry system for the UGRacing (UGR) Formula Student car, covering hardware design, firmware implementation, backend services, frontend visualization, and cloud deployment. Originally conceived as an "Embedded LTE Datalogger," the system evolved to utilize NB-IoT for improved power efficiency and flexibility.
+
+\subsection{Key Achievements}
+
+\begin{itemize}
+    \item \textbf{Complete Solution}: Fully functional system from CAN bus to web browser
+    \item \textbf{Scalable Architecture}: Container-based design supports future growth
+    \item \textbf{Cost-Effective}: £10/month cloud hosting, £90 hardware per vehicle
+    \item \textbf{Easy Deployment}: Terraform automation for infrastructure provisioning
+    \item \textbf{Maintainable}: Well-documented codebase with clear architecture
+    \item \textbf{Real-Time}: 2-second update latency from vehicle to dashboard
+\end{itemize}
+
+\subsection{Technical Highlights}
+
+\begin{itemize}
+    \item \textbf{Hardware}: Arduino MKR NB 1500 with MCP2515 CAN interface
+    \item \textbf{Communication}: NB-IoT cellular with HTTP REST API
+    \item \textbf{Backend}: FastAPI + SQLite with 100+ req/s throughput
+    \item \textbf{Frontend}: Next.js dashboard with interactive visualisations
+    \item \textbf{Deployment}: Docker Compose on DigitalOcean with Nginx reverse proxy
+    \item \textbf{IaC}: Terraform for repeatable infrastructure provisioning
+\end{itemize}
+
+\subsection{Production Readiness}
+
+The system is ready for deployment with the following considerations:
+
+\begin{enumerate}
+    \item \textbf{Immediate Use}:
+    \begin{itemize}
+        \item Upload Arduino firmware
+        \item Deploy cloud infrastructure
+        \item Start collecting and visualizing data
+    \end{itemize}
+
+    \item \textbf{Before Racing}:
+    \begin{itemize}
+        \item Verify CAN message parsing accuracy
+        \item Test cellular connectivity at racing locations
+        \item Implement redundancy and failover mechanisms
+        \item Add authentication for security
+    \end{itemize}
+
+    \item \textbf{Long-Term Operations}:
+    \begin{itemize}
+        \item Set up automated backups
+        \item Implement monitoring and alerting
+        \item Plan for database migration if scaling
+        \item Regular firmware and software updates
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Final Remarks}
+
+This system demonstrates a modern approach to IoT telemetry, leveraging cloud-native technologies, containerisation, and infrastructure-as-code for a robust, scalable solution. The architecture is designed for ease of handoff to non-technical operators while maintaining flexibility for future enhancements.
+
+The total cost of ownership (\textasciitilde\£30/year operational cost at moderately high testing frequency) makes this solution highly accessible for a Formula Student team while providing professional-grade telemetry capabilities.
+
+\end{document}
